@@ -173,6 +173,45 @@
 #error "MBEDTLS_PSA_CRYPTO_RNG_STRENGTH must be 128 or 256"
 #endif
 
+#if (defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE) || \
+    defined(TF_PSA_CRYPTO_SP800_90A_DRBG) ||           \
+    defined(TF_PSA_CRYPTO_SP800_90C_RBG)) &&           \
+    !defined(TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED)
+#error "The SP800-90 driver options require TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED"
+#endif
+
+/* The SP800-90B entropy source must have a consumer: either the core, through
+ * mbedtls_platform_get_entropy(), or the SP800-90C RBG in the same driver.
+ * The exception is a build that only wants the entry points, so that
+ * something else can call them (see TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS). */
+#if defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE) &&  \
+    !defined(MBEDTLS_PSA_DRIVER_GET_ENTROPY) &&         \
+    !defined(TF_PSA_CRYPTO_SP800_90C_RBG) &&            \
+    !defined(TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS)
+#error "TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE defined, but not all prerequisites"
+#endif
+
+#if defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE) && \
+    defined(MBEDTLS_PSA_DRIVER_GET_ENTROPY) &&         \
+    defined(MBEDTLS_PSA_BUILTIN_GET_ENTROPY)
+#error "TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE cannot coexist with MBEDTLS_PSA_BUILTIN_GET_ENTROPY"
+#endif
+
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG) && \
+    !(defined(TF_PSA_CRYPTO_SP800_90A_DRBG) && \
+    defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE))
+#error "TF_PSA_CRYPTO_SP800_90C_RBG defined, but not all prerequisites"
+#endif
+
+/* The RBG becomes the PSA random generator through
+ * mbedtls_psa_external_get_random(), unless the build only wants the entry
+ * points (see TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS). */
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG) &&     \
+    !defined(MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG) && \
+    !defined(TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS)
+#error "TF_PSA_CRYPTO_SP800_90C_RBG defined, but not all prerequisites"
+#endif
+
 #if defined(__has_feature)
 #if __has_feature(memory_sanitizer)
 #define MBEDTLS_HAS_MEMSAN // #undef at the end of this paragraph

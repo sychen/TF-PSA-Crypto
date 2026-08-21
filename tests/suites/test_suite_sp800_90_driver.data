@@ -1,0 +1,55 @@
+SP800-90A: known-answer health tests
+sp800_90a_known_answers:
+
+SP800-90A: instantiate, generate, uninstantiate
+sp800_90a_lifecycle:
+
+SP800-90A: the mechanism is deterministic in its entropy input
+sp800_90a_deterministic:
+
+SP800-90A: reseed interval is enforced
+sp800_90a_reseed_interval:
+
+SP800-90B: full-entropy output, 1 byte
+sp800_90b_full_entropy:1
+
+SP800-90B: full-entropy output, 31 bytes
+sp800_90b_full_entropy:31
+
+SP800-90B: full-entropy output, one conditioning block
+sp800_90b_full_entropy:32
+
+SP800-90B: full-entropy output, several conditioning blocks
+sp800_90b_full_entropy:100
+
+SP800-90B: entropy collection flags
+sp800_90b_flags:
+
+SP800-90B: health test cutoffs and start-up tests
+sp800_90b_cutoffs:
+
+SP800-90B: stuck noise source trips the repetition count test
+sp800_90b_health_test_failure:SP800_90B_FAULT_STUCK:1:0:0
+
+SP800-90B: degraded noise source trips the adaptive proportion test
+sp800_90b_health_test_failure:SP800_90B_FAULT_BIASED:0:1:0
+
+SP800-90B: peripheral alarm is reported
+sp800_90b_health_test_failure:SP800_90B_FAULT_ALARM:0:0:1
+
+SP800-90C: RBG lifecycle
+sp800_90c_rbg_lifecycle:
+
+SP800-90C: entropy is drawn on every request
+depends_on:TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION != TF_PSA_CRYPTO_SP800_90C_RBG2_NP
+sp800_90c_entropy_per_request:1
+
+SP800-90C: entropy is drawn only when reseeding is due
+depends_on:TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION == TF_PSA_CRYPTO_SP800_90C_RBG2_NP
+sp800_90c_entropy_per_request:0
+
+SP800-90C: a dead entropy source is reported
+sp800_90c_entropy_source_failure:
+
+SP800-90 driver serves psa_generate_random()
+sp800_90_psa_generate_random:

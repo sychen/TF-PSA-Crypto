@@ -10,6 +10,7 @@ The PSA Driver [Developer](https://github.com/Mbed-TLS/mbedtls/blob/development/
 [Process for Entry Points where auto-generation is implemented](#process-for-entry-points-where-auto-generation-is-implemented) \
 [Process for Entry Points where auto-generation is not implemented](#process-for-entry-points-where-auto-generation-is-not-implemented) \
 [Example: Manually integrating a software accelerator alongside Mbed TLS](#example-manually-integrating-a-software-accelerator-alongside-mbed-tls)
+[Example: A random generator driver (SP800-90A/B/C)](#example-a-random-generator-driver-sp800-90abc)
 
 ## Background on how Mbed TLS calls drivers
 
@@ -177,3 +178,25 @@ The driver wrapper functions in `psa_crypto_driver_wrappers.h.jinja` for all fou
 #endif /* MBEDTLS_PSA_P256M_DRIVER_ENABLED */
 ```
 Following this, p256-m is now ready to use alongside Mbed TLS as a software accelerator. If `MBEDTLS_PSA_P256M_DRIVER_ENABLED` is set in the config, p256-m's implementations of key generation, ECDH, and ECDSA will be used where applicable.
+
+### Example: A random generator driver (SP800-90A/B/C)
+
+Entropy sources and random generators are described by their own sections of
+the [PSA Driver Interface](https://github.com/Mbed-TLS/mbedtls/blob/development/docs/proposed/psa-driver-interface.md):
+the [entropy collection entry point](https://github.com/Mbed-TLS/mbedtls/blob/development/docs/proposed/psa-driver-interface.md#entropy-collection-entry-point)
+`"get_entropy"`, and the [random generation entry points](https://github.com/Mbed-TLS/mbedtls/blob/development/docs/proposed/psa-driver-interface.md#random-generation-entry-points)
+`"init_random"`, `"add_entropy"` and `"get_random"`. Neither family is
+dispatched by the driver wrapper layer yet, so a driver for these reaches the
+core through the two configuration options that the RNG already supports:
+`MBEDTLS_PSA_DRIVER_GET_ENTROPY` (which asks for `mbedtls_platform_get_entropy()`)
+and `MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG` (which asks for
+`mbedtls_psa_external_get_random()`).
+
+`drivers/sp800-90` is a worked example of this, for a device implementing NIST
+SP800-90A, SP800-90B and SP800-90C. It writes the entry points as the
+specification describes them, and keeps the mapping onto the two callbacks
+down to a short block at the end of each of the two consumer-facing files, so
+that only those blocks have to change once the core dispatches to the entry
+points directly. The peripheral it drives is simulated, so the whole thing can
+be built and tested on a host. See
+[`drivers/sp800-90/README.md`](../drivers/sp800-90/README.md).

@@ -1,0 +1,9 @@
+Features
+   * Add an example PSA driver for a random number generator implementing
+     NIST SP800-90A (Hash_DRBG), SP800-90B (entropy source with health tests
+     and a vetted conditioning component) and SP800-90C (RBG2 and RBG3(XOR)
+     constructions), in drivers/sp800-90. The peripheral it talks to is
+     simulated, so the driver can be built and tested on a host; see
+     drivers/sp800-90/README.md for how to retarget it at real hardware.
+     Enable it with TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED and the feature
+     options documented in psa/crypto_config.h.
