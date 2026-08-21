@@ -1,0 +1,470 @@
+/* BEGIN_HEADER */
+
+/* Tests for the SP800-90A/B/C driver in drivers/sp800-90.
+ *
+ * The noise source behind the driver is simulated, which is what makes these
+ * tests possible: the health tests of SP800-90B can be driven into their
+ * failure paths on demand, and the DRBG of SP800-90A can be checked against
+ * known answers.
+ */
+
+#include <stdint.h>
+#include <string.h>
+
+#include <psa/crypto.h>
+#include <mbedtls/platform.h>
+
+#include "test/psa_crypto_helpers.h"
+
+#if defined(TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED)
+#include <tf-psa-crypto/sp800_90_driver.h>
+#endif
+
+#if defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE)
+/* Put the entropy source back in a known good state, whatever the previous
+ * test case did to it. */
+static int sp800_90_reset_entropy_source(uint64_t seed)
+{
+    sp800_90b_inject_fault(SP800_90B_FAULT_NONE, 0);
+    return sp800_90b_entropy_source_reset(seed) == PSA_SUCCESS;
+}
+
+/* Call the entropy source until it reports a failure, or until we have given
+ * it more than enough samples to notice.
+ *
+ * The adaptive proportion test only reaches a verdict at the end of a window
+ * of 512 samples, so a degraded source is not necessarily rejected by the
+ * very first request. */
+static psa_status_t sp800_90_get_entropy_until_failure(size_t max_calls)
+{
+    uint8_t buffer[64];
+    size_t estimate_bits;
+    psa_status_t status = PSA_SUCCESS;
+    size_t i;
+
+    for (i = 0; i < max_calls && status == PSA_SUCCESS; i++) {
+        status = sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_FLAGS_NONE,
+                                       &estimate_bits,
+                                       buffer, sizeof(buffer));
+    }
+
+    return status;
+}
+#endif /* TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE */
+
+/* END_HEADER */
+
+/* BEGIN_DEPENDENCIES
+ * depends_on:TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED
+ * END_DEPENDENCIES
+ */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90A_DRBG */
+void sp800_90a_known_answers()
+{
+    /* SP800-90A section 11.3 requires instantiate, generate and reseed to be
+     * checked against known answers before the DRBG produces output. */
+    TEST_EQUAL(sp800_90a_self_test(), PSA_SUCCESS);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90A_DRBG */
+void sp800_90a_lifecycle()
+{
+    sp800_90a_random_context_t ctx;
+    uint8_t seed[SP800_90A_INITIAL_ENTROPY_SIZE];
+    uint8_t out1[128];
+    uint8_t out2[128];
+    size_t length = 0;
+
+    memset(&ctx, 0, sizeof(ctx));
+    memset(seed, 0x2b, sizeof(seed));
+
+    TEST_EQUAL(sp800_90a_init_random(&ctx), PSA_SUCCESS);
+
+    /* "get_random" before "add_entropy" must fail: the driver's
+     * "initial_entropy_size" is nonzero. */
+    TEST_EQUAL(sp800_90a_get_random(&ctx, out1, sizeof(out1), &length),
+               PSA_ERROR_BAD_STATE);
+    TEST_EQUAL(length, 0);
+
+    /* An empty entropy buffer is not a valid input. */
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx, seed, 0),
+               PSA_ERROR_INVALID_ARGUMENT);
+
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx, seed, sizeof(seed)), PSA_SUCCESS);
+
+    TEST_EQUAL(sp800_90a_get_random(&ctx, out1, sizeof(out1), &length),
+               PSA_SUCCESS);
+    TEST_EQUAL(length, sizeof(out1));
+
+    TEST_EQUAL(sp800_90a_get_random(&ctx, out2, sizeof(out2), &length),
+               PSA_SUCCESS);
+    TEST_EQUAL(length, sizeof(out2));
+
+    /* Successive requests must not repeat. */
+    TEST_ASSERT(memcmp(out1, out2, sizeof(out1)) != 0);
+
+exit:
+    sp800_90a_uninstantiate(&ctx);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90A_DRBG */
+void sp800_90a_deterministic()
+{
+    sp800_90a_random_context_t ctx1;
+    sp800_90a_random_context_t ctx2;
+    uint8_t seed[SP800_90A_INITIAL_ENTROPY_SIZE];
+    uint8_t out1[64];
+    uint8_t out2[64];
+    size_t length = 0;
+
+    memset(&ctx1, 0, sizeof(ctx1));
+    memset(&ctx2, 0, sizeof(ctx2));
+    memset(seed, 0x7c, sizeof(seed));
+
+    /* A DRBG is deterministic in its entropy input: two instantiations from
+     * the same seed must agree. This is what makes known-answer testing of
+     * the mechanism possible in the first place. */
+    TEST_EQUAL(sp800_90a_init_random(&ctx1), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx1, seed, sizeof(seed)), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_get_random(&ctx1, out1, sizeof(out1), &length),
+               PSA_SUCCESS);
+
+    TEST_EQUAL(sp800_90a_init_random(&ctx2), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx2, seed, sizeof(seed)), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_get_random(&ctx2, out2, sizeof(out2), &length),
+               PSA_SUCCESS);
+
+    TEST_MEMORY_COMPARE(out1, sizeof(out1), out2, sizeof(out2));
+
+    /* Reseeding one of them must make them diverge. */
+    memset(seed, 0x91, sizeof(seed));
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx2, seed, sizeof(seed)), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_get_random(&ctx2, out2, sizeof(out2), &length),
+               PSA_SUCCESS);
+    TEST_ASSERT(memcmp(out1, out2, sizeof(out1)) != 0);
+
+exit:
+    sp800_90a_uninstantiate(&ctx1);
+    sp800_90a_uninstantiate(&ctx2);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90A_DRBG */
+void sp800_90a_reseed_interval()
+{
+    sp800_90a_random_context_t ctx;
+    uint8_t seed[SP800_90A_INITIAL_ENTROPY_SIZE];
+    uint8_t out[16];
+    size_t length = 0;
+    unsigned i;
+
+    memset(&ctx, 0, sizeof(ctx));
+    memset(seed, 0x3d, sizeof(seed));
+
+    TEST_EQUAL(sp800_90a_init_random(&ctx), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx, seed, sizeof(seed)), PSA_SUCCESS);
+
+    /* Shorten the reseed interval so that the test does not have to make
+     * TF_PSA_CRYPTO_SP800_90A_RESEED_INTERVAL requests. */
+    ctx.reseed_interval = 3;
+
+    for (i = 0; i < 3; i++) {
+        TEST_EQUAL(sp800_90a_get_random(&ctx, out, sizeof(out), &length),
+                   PSA_SUCCESS);
+        TEST_EQUAL(length, sizeof(out));
+    }
+
+    /* Past the reseed interval the DRBG must ask for entropy rather than
+     * keep generating (SP800-90A section 9.3.1). */
+    TEST_EQUAL(sp800_90a_get_random(&ctx, out, sizeof(out), &length),
+               PSA_ERROR_INSUFFICIENT_ENTROPY);
+    TEST_EQUAL(length, 0);
+
+    /* Reseeding makes it usable again. */
+    TEST_EQUAL(sp800_90a_add_entropy(&ctx, seed, sizeof(seed)), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90a_get_random(&ctx, out, sizeof(out), &length),
+               PSA_SUCCESS);
+    TEST_EQUAL(length, sizeof(out));
+
+exit:
+    sp800_90a_uninstantiate(&ctx);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE */
+void sp800_90b_full_entropy(int output_size_arg)
+{
+    size_t output_size = (size_t) output_size_arg;
+    uint8_t *output = NULL;
+    uint8_t *previous = NULL;
+    size_t estimate_bits = 0;
+
+    TEST_ASSERT(sp800_90_reset_entropy_source(1));
+
+    TEST_CALLOC(output, output_size);
+    TEST_CALLOC(previous, output_size);
+
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_FLAGS_NONE,
+                                     &estimate_bits, previous, output_size),
+               PSA_SUCCESS);
+    /* The conditioning component is given more than n_out + 64 bits of input
+     * entropy, so SP800-90B section 3.1.5.1.2 lets its output be treated as
+     * full entropy. */
+    TEST_EQUAL(estimate_bits, 8 * output_size);
+
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_FLAGS_NONE,
+                                     &estimate_bits, output, output_size),
+               PSA_SUCCESS);
+    TEST_EQUAL(estimate_bits, 8 * output_size);
+
+    /* Two conditioned blocks must differ. Only check this when the output is
+     * wide enough for a chance collision to be negligible. */
+    if (output_size >= 8) {
+        TEST_ASSERT(memcmp(output, previous, output_size) != 0);
+    }
+
+exit:
+    mbedtls_free(output);
+    mbedtls_free(previous);
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE */
+void sp800_90b_flags()
+{
+    uint8_t output[32];
+    size_t estimate_bits = 0;
+
+    TEST_ASSERT(sp800_90_reset_entropy_source(2));
+
+    /* The flags this driver knows about. */
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_KEEPALIVE,
+                                     &estimate_bits, output, sizeof(output)),
+               PSA_SUCCESS);
+    TEST_EQUAL(estimate_bits, 8 * sizeof(output));
+
+    /* With KEEPALIVE set the noise source stays biased, so a NONBLOCK request
+     * that follows it does not have to wait for a warm-up. */
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_NONBLOCK |
+                                     PSA_DRIVER_GET_ENTROPY_KEEPALIVE,
+                                     &estimate_bits, output, sizeof(output)),
+               PSA_SUCCESS);
+
+    /* Any other flag must be rejected, as the driver interface requires. */
+    TEST_EQUAL(sp800_90b_get_entropy((psa_driver_get_entropy_flags_t) 0x80000000,
+                                     &estimate_bits, output, sizeof(output)),
+               PSA_ERROR_NOT_SUPPORTED);
+
+exit:
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE */
+void sp800_90b_health_test_failure(int fault, int expect_rct, int expect_apt,
+                                   int expect_alarm)
+{
+    uint8_t output[32];
+    size_t estimate_bits = 0;
+    sp800_90b_health_t health;
+
+    TEST_ASSERT(sp800_90_reset_entropy_source(3));
+
+    sp800_90b_inject_fault((uint32_t) fault, 0);
+
+    TEST_EQUAL(sp800_90_get_entropy_until_failure(32),
+               PSA_ERROR_HARDWARE_FAILURE);
+
+    sp800_90b_get_health(&health);
+    TEST_ASSERT(health.failed);
+    if (expect_rct) {
+        TEST_ASSERT(health.rct_failures > 0);
+    } else {
+        TEST_EQUAL(health.rct_failures, 0);
+    }
+    if (expect_apt) {
+        TEST_ASSERT(health.apt_failures > 0);
+    } else {
+        TEST_EQUAL(health.apt_failures, 0);
+    }
+    if (expect_alarm) {
+        TEST_ASSERT(health.hw_alarms > 0);
+    } else {
+        TEST_EQUAL(health.hw_alarms, 0);
+    }
+
+    /* SP800-90B section 4.3: once a health test has failed, the source must
+     * not produce output until it is restarted. Repairing the noise source is
+     * not enough. */
+    sp800_90b_inject_fault(SP800_90B_FAULT_NONE, 0);
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_FLAGS_NONE,
+                                     &estimate_bits, output, sizeof(output)),
+               PSA_ERROR_HARDWARE_FAILURE);
+
+    /* A restart re-runs the start-up tests and clears the error state. */
+    TEST_EQUAL(sp800_90b_entropy_source_reset(8), PSA_SUCCESS);
+    TEST_EQUAL(sp800_90b_get_entropy(PSA_DRIVER_GET_ENTROPY_FLAGS_NONE,
+                                     &estimate_bits, output, sizeof(output)),
+               PSA_SUCCESS);
+    TEST_EQUAL(estimate_bits, 8 * sizeof(output));
+
+exit:
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE */
+void sp800_90b_cutoffs()
+{
+    sp800_90b_health_t health;
+
+    TEST_ASSERT(sp800_90_reset_entropy_source(4));
+    sp800_90b_get_health(&health);
+
+    /* The cutoffs must be the ones SP800-90B section 4.4 derives for the
+     * assessed min-entropy of the noise source, with alpha = 2^-20. */
+    TEST_ASSERT(health.rct_cutoff > 1);
+    TEST_ASSERT(health.apt_cutoff > 1);
+    TEST_ASSERT(health.apt_cutoff <= 512);
+
+    /* The start-up tests read at least 1024 samples (section 4.3). */
+    TEST_ASSERT(health.samples_read >= 1024);
+    TEST_ASSERT(!health.failed);
+
+exit:
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90C_RBG */
+void sp800_90c_rbg_lifecycle()
+{
+    sp800_90c_random_context_t rbg;
+    uint8_t out1[200];
+    uint8_t out2[200];
+    size_t length = 0;
+
+    memset(&rbg, 0, sizeof(rbg));
+    TEST_ASSERT(sp800_90_reset_entropy_source(5));
+
+    /* Before instantiation the RBG must refuse to generate. */
+    TEST_EQUAL(sp800_90c_get_random(&rbg, out1, sizeof(out1), &length),
+               PSA_ERROR_BAD_STATE);
+
+    /* The RBG seeds itself: its "initial_entropy_size" is 0. */
+    TEST_EQUAL(SP800_90C_INITIAL_ENTROPY_SIZE, 0);
+    TEST_EQUAL(sp800_90c_init_random(&rbg), PSA_SUCCESS);
+
+    TEST_EQUAL(sp800_90c_get_random(&rbg, out1, sizeof(out1), &length),
+               PSA_SUCCESS);
+    TEST_EQUAL(length, sizeof(out1));
+
+    TEST_EQUAL(sp800_90c_get_random(&rbg, out2, sizeof(out2), &length),
+               PSA_SUCCESS);
+    TEST_EQUAL(length, sizeof(out2));
+
+    TEST_ASSERT(memcmp(out1, out2, sizeof(out1)) != 0);
+
+    /* A zero-length request is not an error. */
+    TEST_EQUAL(sp800_90c_get_random(&rbg, out1, 0, &length), PSA_SUCCESS);
+    TEST_EQUAL(length, 0);
+
+exit:
+    sp800_90c_uninstantiate(&rbg);
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90C_RBG */
+void sp800_90c_entropy_per_request(int reseeds_every_request)
+{
+    sp800_90c_random_context_t rbg;
+    sp800_90b_health_t before;
+    sp800_90b_health_t after;
+    uint8_t out[32];
+    size_t length = 0;
+
+    memset(&rbg, 0, sizeof(rbg));
+    TEST_ASSERT(sp800_90_reset_entropy_source(6));
+    TEST_EQUAL(sp800_90c_init_random(&rbg), PSA_SUCCESS);
+
+    /* One request that is well within the DRBG's reseed interval. */
+    sp800_90b_get_health(&before);
+    TEST_EQUAL(sp800_90c_get_random(&rbg, out, sizeof(out), &length),
+               PSA_SUCCESS);
+    sp800_90b_get_health(&after);
+
+    if (reseeds_every_request) {
+        /* RBG2(P) and RBG3(XOR) draw from the entropy source on every
+         * request, for prediction resistance and full-entropy output
+         * respectively. */
+        TEST_ASSERT(after.samples_read > before.samples_read);
+    } else {
+        /* RBG2(NP) only draws when the reseed interval expires. */
+        TEST_EQUAL(after.samples_read, before.samples_read);
+    }
+
+exit:
+    sp800_90c_uninstantiate(&rbg);
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:TF_PSA_CRYPTO_SP800_90C_RBG */
+void sp800_90c_entropy_source_failure()
+{
+    sp800_90c_random_context_t rbg;
+    uint8_t out[32];
+    size_t length = 0;
+
+    memset(&rbg, 0, sizeof(rbg));
+    TEST_ASSERT(sp800_90_reset_entropy_source(7));
+    TEST_EQUAL(sp800_90c_init_random(&rbg), PSA_SUCCESS);
+
+    /* Force the DRBG past its reseed interval, so that the RBG has to reach
+     * for the entropy source whichever construction it implements. */
+    rbg.drbg.reseed_counter = rbg.drbg.reseed_interval + 1;
+
+    /* A dead entropy source must be reported, not papered over: the RBG has
+     * no other source of entropy inside its boundary. */
+    sp800_90b_inject_fault(SP800_90B_FAULT_ALARM, 0);
+
+    length = 1;
+    TEST_ASSERT(sp800_90c_get_random(&rbg, out, sizeof(out), &length) !=
+                PSA_SUCCESS);
+    TEST_EQUAL(length, 0);
+
+exit:
+    sp800_90c_uninstantiate(&rbg);
+    sp800_90_reset_entropy_source(0);
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void sp800_90_psa_generate_random()
+{
+    uint8_t out1[64];
+    uint8_t out2[64];
+
+    PSA_ASSERT(psa_crypto_init());
+
+    /* The whole point of the driver: psa_generate_random() is served by the
+     * SP800-90 device. */
+    PSA_ASSERT(psa_generate_random(out1, sizeof(out1)));
+    PSA_ASSERT(psa_generate_random(out2, sizeof(out2)));
+    TEST_ASSERT(memcmp(out1, out2, sizeof(out1)) != 0);
+
+    /* A large request must be served in full. */
+    {
+        uint8_t big[1024];
+        PSA_ASSERT(psa_generate_random(big, sizeof(big)));
+    }
+
+exit:
+    PSA_DONE();
+}
+/* END_CASE */

@@ -1,0 +1,46 @@
+{
+    "_comment": "Driver description for the SP800-90A/B/C example driver, in the format of docs/proposed/psa-driver-interface.md. It is NOT listed in scripts/data_files/driver_jsons/driverlist.json: the driver wrapper generator only handles key management entry points so far, and none of the entry points below are among them. The driver reaches the core through MBEDTLS_PSA_DRIVER_GET_ENTROPY and MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG instead; see ../README.md.",
+    "prefix":       "sp800_90",
+    "type":         "transparent",
+    "mbedtls/h_condition": "defined(TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED)",
+    "headers":      [
+        "../drivers/sp800-90/include/tf-psa-crypto/sp800_90_driver.h"
+    ],
+    "capabilities": [
+        {
+            "_comment": "NIST SP800-90B entropy source: noise source, continuous and start-up health tests, and a vetted conditioning component.",
+            "mbedtls/c_condition": "defined(TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE)",
+            "entry_points": ["get_entropy"],
+            "names": {
+                "get_entropy": "sp800_90b_get_entropy"
+            },
+            "fallback": false
+        },
+        {
+            "_comment": "NIST SP800-90A DRBG mechanism: Hash_DRBG with SHA-256. initial_entropy_size covers the security strength plus the nonce of SP800-90A 8.6.7.",
+            "mbedtls/c_condition": "defined(TF_PSA_CRYPTO_SP800_90A_DRBG) && !defined(TF_PSA_CRYPTO_SP800_90C_RBG)",
+            "entry_points": ["init_random", "add_entropy", "get_random"],
+            "names": {
+                "init_random": "sp800_90a_init_random",
+                "add_entropy": "sp800_90a_add_entropy",
+                "get_random": "sp800_90a_get_random"
+            },
+            "initial_entropy_size": 48,
+            "reseed_entropy_size": 32,
+            "fallback": false
+        },
+        {
+            "_comment": "NIST SP800-90C RBG: the SP800-90A mechanism above driven by the SP800-90B source above, inside one security boundary. initial_entropy_size is 0 because the RBG seeds itself; add_entropy is still implemented so that other entropy sources on the platform can be mixed in.",
+            "mbedtls/c_condition": "defined(TF_PSA_CRYPTO_SP800_90C_RBG)",
+            "entry_points": ["init_random", "add_entropy", "get_random"],
+            "names": {
+                "init_random": "sp800_90c_init_random",
+                "add_entropy": "sp800_90c_add_entropy",
+                "get_random": "sp800_90c_get_random"
+            },
+            "initial_entropy_size": 0,
+            "reseed_entropy_size": 32,
+            "fallback": false
+        }
+    ]
+}

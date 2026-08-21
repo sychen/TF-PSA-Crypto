@@ -271,6 +271,9 @@ void mbedtls_threading_set_alt(
 #if defined(TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED) && defined(TF_PSA_CRYPTO_PQCP_BUFFER_ALLOC)
     mbedtls_mutex_init(&mbedtls_threading_pqcp_buffer_alloc_mutex);
 #endif
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG)
+    mbedtls_mutex_init(&mbedtls_threading_sp800_90_mutex);
+#endif
 #endif /* MBEDTLS_PSA_CRYPTO_C */
 }
 
@@ -291,6 +294,9 @@ void mbedtls_threading_free_alt(void)
     mbedtls_mutex_free(&mbedtls_threading_psa_rngdata_mutex);
 #if defined(TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED) && defined(TF_PSA_CRYPTO_PQCP_BUFFER_ALLOC)
     mbedtls_mutex_free(&mbedtls_threading_pqcp_buffer_alloc_mutex);
+#endif
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG)
+    mbedtls_mutex_free(&mbedtls_threading_sp800_90_mutex);
 #endif
 #endif /* MBEDTLS_PSA_CRYPTO_C */
 }
@@ -314,6 +320,9 @@ mbedtls_threading_mutex_t mbedtls_threading_psa_globaldata_mutex MUTEX_INIT;
 mbedtls_threading_mutex_t mbedtls_threading_psa_rngdata_mutex MUTEX_INIT;
 #if defined(TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED) && defined(TF_PSA_CRYPTO_PQCP_BUFFER_ALLOC)
 mbedtls_threading_mutex_t mbedtls_threading_pqcp_buffer_alloc_mutex MUTEX_INIT;
+#endif
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG)
+mbedtls_threading_mutex_t mbedtls_threading_sp800_90_mutex MUTEX_INIT;
 #endif
 #endif /* MBEDTLS_PSA_CRYPTO_C */
 

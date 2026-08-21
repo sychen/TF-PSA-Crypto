@@ -72,6 +72,13 @@ extern mbedtls_threading_mutex_t mbedtls_threading_psa_rngdata_mutex;
 #if defined(TF_PSA_CRYPTO_PQCP_MLDSA_ENABLED) && defined(TF_PSA_CRYPTO_PQCP_BUFFER_ALLOC)
 extern mbedtls_threading_mutex_t mbedtls_threading_pqcp_buffer_alloc_mutex;
 #endif
+
+#if defined(TF_PSA_CRYPTO_SP800_90C_RBG)
+/* A mutex used to serialize access to the SP800-90C RBG that backs
+ * mbedtls_psa_external_get_random(). The core does not lock around calls to
+ * the external RNG, so the driver has to. */
+extern mbedtls_threading_mutex_t mbedtls_threading_sp800_90_mutex;
+#endif
 #endif /* MBEDTLS_PSA_CRYPTO_C */
 
 #endif /* MBEDTLS_THREADING_C */

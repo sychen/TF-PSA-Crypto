@@ -2109,6 +2109,189 @@
  */
 //#define TF_PSA_CRYPTO_PQCP_ALLOC_BUFFER_SIZE MLD_TOTAL_ALLOC_87
 
+/**
+ * \def TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED
+ *
+ * Enable the example driver for a random number generator that implements
+ * NIST SP800-90A (DRBG mechanisms), SP800-90B (entropy sources) and
+ * SP800-90C (RBG constructions).
+ *
+ * This is the master switch of the driver: it builds the model of the
+ * peripheral, and it is required by each of
+ * #TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE, #TF_PSA_CRYPTO_SP800_90A_DRBG and
+ * #TF_PSA_CRYPTO_SP800_90C_RBG, which select what is exposed to the PSA core.
+ *
+ * \warning The peripheral behind this driver is *simulated in software* and
+ *          produces no entropy at all. The driver exists to show how an
+ *          SP800-90 device is wired into TF-PSA-Crypto, and to let that wiring
+ *          be tested on a host. Do not enable it in a product without
+ *          replacing `drivers/sp800-90/src/sp800_90_hw.c` with code that talks
+ *          to real hardware.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: MBEDTLS_PSA_CRYPTO_C, PSA_WANT_ALG_SHA_256
+ *
+ * Module:  drivers/sp800-90/src/sp800_90_hw.c
+ *
+ * Uncomment to build the SP800-90 driver.
+ */
+//#define TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE
+ *
+ * Build the SP800-90B entropy source of the SP800-90 driver, and use it as
+ * the platform's entropy source, i.e. provide mbedtls_platform_get_entropy().
+ *
+ * With this option, the noise source, its health tests and its conditioning
+ * component feed the library's own DRBG, exactly like any other custom
+ * entropy source.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED,
+ *           MBEDTLS_PSA_DRIVER_GET_ENTROPY,
+ *           !MBEDTLS_PSA_BUILTIN_GET_ENTROPY
+ *           (unless #TF_PSA_CRYPTO_SP800_90C_RBG or
+ *           #TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS is enabled, in which case
+ *           the entropy source has a consumer other than the core)
+ *
+ * Module:  drivers/sp800-90/src/sp800_90b_entropy.c
+ *
+ * Uncomment to use the SP800-90B entropy source.
+ */
+//#define TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90A_DRBG
+ *
+ * Build the SP800-90A DRBG mechanism (Hash_DRBG with SHA-256) of the
+ * SP800-90 driver.
+ *
+ * The DRBG mechanism on its own is not connected to the PSA core: it is the
+ * mechanism that #TF_PSA_CRYPTO_SP800_90C_RBG builds an RBG out of. Enable it
+ * alone if you only want to build and test the mechanism.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED
+ *
+ * Module:  drivers/sp800-90/src/sp800_90a_drbg.c
+ *
+ * Uncomment to build the SP800-90A DRBG.
+ */
+//#define TF_PSA_CRYPTO_SP800_90A_DRBG
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90C_RBG
+ *
+ * Build the SP800-90C RBG construction of the SP800-90 driver, and use it as
+ * the PSA random generator, i.e. provide mbedtls_psa_external_get_random().
+ *
+ * The RBG combines the SP800-90B entropy source with the SP800-90A DRBG
+ * according to #TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION, and replaces the
+ * library's entropy and DRBG modules.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED,
+ *           TF_PSA_CRYPTO_SP800_90A_DRBG,
+ *           TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE,
+ *           MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG
+ *           (the last one unless #TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS is
+ *           enabled)
+ *
+ * Module:  drivers/sp800-90/src/sp800_90c_rbg.c
+ *
+ * Uncomment to use the SP800-90C RBG as the PSA random generator.
+ */
+//#define TF_PSA_CRYPTO_SP800_90C_RBG
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS
+ *
+ * Build the entry points of the SP800-90 driver, but not the adaptation layer
+ * that hooks them into the PSA core, i.e. do not define
+ * mbedtls_platform_get_entropy() or mbedtls_psa_external_get_random().
+ *
+ * Enable this when something else in your integration already defines those
+ * functions and you only want the driver's entry points. The main user is the
+ * library's own test suite: the Mbed TLS test framework supplies its own
+ * implementations of both hooks, so a test build that also let the driver
+ * define them would not link. The driver entry points remain available and
+ * are what `test_suite_sp800_90_driver` exercises.
+ *
+ * \warning This option is experimental. It may change or be removed without
+ *          notice.
+ *
+ * Requires: TF_PSA_CRYPTO_SP800_90_DRIVER_ENABLED
+ *
+ * Uncomment to leave the PSA core hooks to another component.
+ */
+//#define TF_PSA_CRYPTO_SP800_90_OMIT_CORE_HOOKS
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90B_ENTROPY_PER_SAMPLE
+ *
+ * The assessed min-entropy, in bits, of one 8-bit sample of the noise source
+ * behind #TF_PSA_CRYPTO_SP800_90B_ENTROPY_SOURCE. It must be between 1 and 8.
+ *
+ * On real hardware this number comes from the SP800-90B entropy assessment of
+ * the noise source. It determines how much raw noise the driver gathers per
+ * conditioned output block, and which cutoff values its continuous health
+ * tests use. The simulated noise source is built to deliver exactly this
+ * min-entropy, so that the health tests are exercised against a source that
+ * matches its own assessment.
+ *
+ * The default is 4.
+ */
+//#define TF_PSA_CRYPTO_SP800_90B_ENTROPY_PER_SAMPLE 4
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90C_SECURITY_STRENGTH
+ *
+ * The security strength, in bits, at which #TF_PSA_CRYPTO_SP800_90C_RBG
+ * instantiates its DRBG. It must be 128 or 256.
+ *
+ * The default is 256.
+ */
+//#define TF_PSA_CRYPTO_SP800_90C_SECURITY_STRENGTH 256
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION
+ *
+ * The RBG construction that #TF_PSA_CRYPTO_SP800_90C_RBG implements. The
+ * supported values are defined in
+ * `drivers/sp800-90/include/tf-psa-crypto/sp800_90_driver.h`:
+ *
+ * - `TF_PSA_CRYPTO_SP800_90C_RBG2_NP`: a DRBG with a live entropy source,
+ *   reseeded when its reseed interval expires.
+ * - `TF_PSA_CRYPTO_SP800_90C_RBG2_PR`: the same, reseeded before every
+ *   request, giving prediction resistance. This is the default.
+ * - `TF_PSA_CRYPTO_SP800_90C_RBG3_XOR`: the DRBG output is XORed with
+ *   full-entropy conditioned noise, so that the output is full entropy. This
+ *   requires #TF_PSA_CRYPTO_SP800_90C_SECURITY_STRENGTH to be 256.
+ */
+//#define TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION TF_PSA_CRYPTO_SP800_90C_RBG2_PR
+
+/**
+ * \def TF_PSA_CRYPTO_SP800_90A_RESEED_INTERVAL
+ *
+ * The number of generate requests that #TF_PSA_CRYPTO_SP800_90A_DRBG serves
+ * between reseeds. SP800-90A allows up to 2^48 for Hash_DRBG.
+ *
+ * This has no effect when #TF_PSA_CRYPTO_SP800_90C_CONSTRUCTION reseeds
+ * before every request.
+ *
+ * The default is 10000, the same as #MBEDTLS_PSA_RNG_RESEED_INTERVAL.
+ */
+//#define TF_PSA_CRYPTO_SP800_90A_RESEED_INTERVAL 10000
+
 /** \} name SECTION: Builtin drivers */
 
 /* Do not enable except for testing. Will be removed in a future minor version.
